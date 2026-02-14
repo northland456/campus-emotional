@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ityang.hdcode.dao.mapper.ResourceCardMapper">
+
+    <resultMap id="ResourceCardMap" type="com.ityang.hdcode.dao.entity.ResourceCard">
+        <id column="card_id" property="cardId" />
+        <result column="resource_type" property="resourceType" />
+        <result column="title" property="title" />
+        <result column="subtitle" property="subtitle" />
+        <result column="description" property="description" />
+        <result column="location_name" property="locationName" />
+        <result column="location_lat" property="locationLat" />
+        <result column="location_lng" property="locationLng" />
+        <result column="distance" property="distance" />
+        <result column="opening_hours" property="openingHours" />
+        <result column="contact_info" property="contactInfo" />
+        <result column="tags" property="tags" />
+        <result column="badges" property="badges" />
+        <result column="action_buttons" property="actionButtons" />
+        <result column="is_hot" property="isHot" />
+        <result column="is_available" property="isAvailable" />
+        <result column="view_count" property="viewCount" />
+        <result column="create_time" property="createTime" />
+        <result column="update_time" property="updateTime" />
+    </resultMap>
+
+    <select id="selectPopularResources" resultMap="ResourceCardMap">
+        SELECT * FROM resource_card
+        WHERE is_available = 1
+        ORDER BY view_count DESC, is_hot DESC
+            LIMIT #{limit}
+    </select>
+
+    <select id="selectByOpeningHours" resultMap="ResourceCardMap">
+        SELECT * FROM resource_card
+        WHERE is_available = 1
+          AND (
+            opening_hours LIKE '%24小时%'
+                OR opening_hours LIKE CONCAT('%', DAYNAME(NOW()), '%')
+                OR opening_hours LIKE '%全天%'
+            )
+        ORDER BY resource_type, title
+    </select>
+
+    <select id="selectSimilarResources" resultMap="ResourceCardMap">
+        SELECT r2.*
+        FROM resource_card r1
+                 JOIN resource_card r2 ON r1.resource_type = r2.resource_type
+        WHERE r1.card_id = #{cardId}
+          AND r2.card_id != #{cardId}
+          AND r2.is_available = 1
+        ORDER BY
+            CASE WHEN r1.tags = r2.tags THEN 0 ELSE 1 END,
+            r2.view_count DESC
+        LIMIT #{limit}
+    </select>
+
+    <select id="selectResourcesWithFilters" resultMap="ResourceCardMap">
+        SELECT * FROM resource_card
+        WHERE is_available = 1
+        <if test="type != null and type != ''">
+            AND resource_type = #{type}
+        </if>
+        <if test="tags != null and tags.size() > 0">
+            AND (
+            <foreach collection="tags" item="tag" separator=" OR ">
+                tags LIKE CONCAT('%', #{tag}, '%')
+            </foreach>
+            )
+        </if>
+        <if test="minDistance != null">
+            AND (distance IS NULL OR distance >= #{minDistance})
+        </if>
+        <if test="maxDistance != null">
+            AND (distance IS NULL OR distance &lt;= #{maxDistance})
+        </if>
+        ORDER BY
+        <if test="sortBy == 'distance'">distance ASC,</if>
+        <if test="sortBy == 'popularity'">view_count DESC,</if>
+        is_hot DESC, create_time DESC
+        LIMIT #{limit}
+    </select>
+
+    <update id="updateHotStatus">
+        UPDATE resource_card
+        SET is_hot =
+                CASE
+                    WHEN view_count >= #{hotThreshold} THEN 1
+                    ELSE 0
+                    END,
+            update_time = NOW()
+        WHERE is_available = 1
+    </update>
+
+    <select id="selectResourceStatistics" resultType="java.util.Map">
+        SELECT
+            resource_type,
+            COUNT(*) as total_count,
+            SUM(CASE WHEN is_hot = 1 THEN 1 ELSE 0 END) as hot_count,
+            SUM(view_count) as total_views,
+            AVG(view_count) as avg_views
+        FROM resource_card
+        WHERE is_available = 1
+        GROUP BY resource_type
+        ORDER BY total_views DESC
+    </select>
+
+</mapper>

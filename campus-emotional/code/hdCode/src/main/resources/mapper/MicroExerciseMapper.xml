@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ityang.hdcode.dao.mapper.MicroExerciseMapper">
+
+    <resultMap id="MicroExerciseMap" type="com.ityang.hdcode.dao.entity.MicroExercise">
+        <id column="exercise_id" property="exerciseId" />
+        <result column="exercise_type" property="exerciseType" />
+        <result column="title" property="title" />
+        <result column="description" property="description" />
+        <result column="content" property="content" />
+        <result column="estimated_minutes" property="estimatedMinutes" />
+        <result column="suitable_scenes" property="suitableScenes" />
+        <result column="suitable_moods" property="suitableMoods" />
+        <result column="difficulty_level" property="difficultyLevel" />
+        <result column="like_count" property="likeCount" />
+        <result column="completed_count" property="completedCount" />
+        <result column="is_recommended" property="isRecommended" />
+        <result column="create_time" property="createTime" />
+<!--        <result column="update_time" property="updateTime" />-->
+    </resultMap>
+
+    <select id="selectPersonalizedExercises" resultMap="MicroExerciseMap">
+        SELECT e.*,
+               (CASE
+                    WHEN e.suitable_moods LIKE CONCAT('%', #{userMood}, '%') THEN 10
+                    ELSE 0
+                    END +
+                CASE
+                    WHEN e.difficulty_level = #{preferredDifficulty} THEN 5
+                    WHEN ABS(e.difficulty_level - #{preferredDifficulty}) = 1 THEN 3
+                    ELSE 0
+                    END +
+                CASE
+                    WHEN e.estimated_minutes &lt;= #{availableTime} THEN 8
+                    WHEN e.estimated_minutes &lt;= #{availableTime} * 2 THEN 4
+                    ELSE 0
+                    END) as relevance_score
+        FROM micro_exercise e
+        WHERE e.is_recommended = 1
+        ORDER BY relevance_score DESC, completed_count DESC
+            LIMIT #{limit}
+    </select>
+
+    <select id="selectExerciseCompletionRate" resultType="java.util.Map">
+        SELECT
+            exercise_type,
+            COUNT(*) as total_exercises,
+            SUM(completed_count) as total_completions,
+            AVG(completed_count) as avg_completions_per_exercise,
+            ROUND(SUM(completed_count) * 100.0 / (SELECT SUM(completed_count) FROM micro_exercise), 2) as percentage_of_total
+        FROM micro_exercise
+        GROUP BY exercise_type
+        ORDER BY total_completions DESC
+    </select>
+
+    <select id="selectTimeBasedRecommendations" resultMap="MicroExerciseMap">
+        SELECT * FROM micro_exercise
+        WHERE is_recommended = 1
+        AND (
+        <!-- 早晨推荐 -->
+        (#{hour} BETWEEN 6 AND 10 AND estimated_minutes &lt;= 10 AND difficulty_level &lt;= 2)
+        OR
+        <!-- 午间推荐 -->
+        (#{hour} BETWEEN 11 AND 14 AND estimated_minutes &lt;= 5)
+        OR
+        <!-- 晚间推荐 -->
+        (#{hour} BETWEEN 18 AND 22 AND estimated_minutes &lt;= 15 AND suitable_moods LIKE '%relax%')
+        OR
+        <!-- 默认 -->
+        (1=1)
+        )
+        ORDER BY
+        CASE
+        WHEN #{hour} BETWEEN 6 AND 10 THEN
+        CASE WHEN estimated_minutes &lt;= 10 AND difficulty_level &lt;= 2 THEN 0 ELSE 1 END
+        WHEN #{hour} BETWEEN 11 AND 14 THEN
+        CASE WHEN estimated_minutes &lt;= 5 THEN 0 ELSE 1 END
+        WHEN #{hour} BETWEEN 18 AND 22 THEN
+        CASE WHEN estimated_minutes &lt;= 15 AND suitable_moods LIKE '%relax%' THEN 0 ELSE 1 END
+        ELSE 0
+        END,
+        RAND()
+        LIMIT #{limit}
+    </select>
+
+    <select id="selectPopularCombinations" resultType="java.util.Map">
+        SELECT
+            CONCAT(exercise_type, '_', difficulty_level) as type_difficulty,
+            COUNT(*) as exercise_count,
+            AVG(completed_count) as avg_completions,
+            AVG(like_count) as avg_likes
+        FROM micro_exercise
+        WHERE is_recommended = 1
+        GROUP BY exercise_type, difficulty_level
+        HAVING exercise_count >= 3
+        ORDER BY avg_completions DESC
+    </select>
+
+    <update id="updateRecommendationStatus">
+        UPDATE micro_exercise
+        SET is_recommended =
+                CASE
+                    WHEN completed_count >= #{completionThreshold}
+                        AND like_count >= #{likeThreshold} THEN 1
+                    ELSE 0
+                    END,
+            update_time = NOW()
+    </update>
+
+    <select id="selectUserProgress" resultType="java.util.Map">
+        SELECT
+            e.exercise_type,
+            COUNT(DISTINCT e.exercise_id) as available_exercises,
+            COUNT(DISTINCT CASE WHEN uc.exercise_id IS NOT NULL THEN e.exercise_id END) as completed_exercises,
+            ROUND(COUNT(DISTINCT CASE WHEN uc.exercise_id IS NOT NULL THEN e.exercise_id END) * 100.0 /
+                  COUNT(DISTINCT e.exercise_id), 2) as completion_rate
+        FROM micro_exercise e
+                 LEFT JOIN user_completed_exercises uc ON e.exercise_id = uc.exercise_id AND uc.user_id = #{userId}
+        WHERE e.is_recommended = 1
+        GROUP BY e.exercise_type
+        ORDER BY completion_rate DESC
+    </select>
+
+</mapper>

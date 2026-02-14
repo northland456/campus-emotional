@@ -1,0 +1,89 @@
+server:
+  port: 8080
+  servlet:
+    context-path: /
+
+spring:
+  mvc:
+    pathmatch:
+      matching-strategy: ant_path_matcher  # 已配置，很好
+
+  datasource:
+    url: jdbc:mysql://localhost:3306/campus_emotional?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false
+    username: root
+    password: yag167880!
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      maximum-pool-size: 20
+      minimum-idle: 5
+      connection-timeout: 30000
+
+  redis:
+    host: 192.168.88.130
+    port: 6379
+    password: 123456
+    database: 0
+    timeout: 3000ms
+    lettuce:
+      pool:
+        max-active: 20
+        max-idle: 10
+        min-idle: 5
+
+  jackson:
+    date-format: yyyy-MM-dd HH:mm:ss
+    time-zone: GMT+8
+
+# ============== Springfox (Swagger) 配置 ==============
+springfox:
+  documentation:
+    swagger-ui:
+      enabled: true
+      path: /swagger-ui.html  # 指定路径
+    open-api:
+      enabled: true
+      # 可以添加版本信息
+      info:
+        title: "校园情感陪伴系统 API"
+        version: "1.0.0"
+        description: "基于AI的校园情感陪伴系统"
+
+# ============== MyBatis Plus 配置 ==============
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+  global-config:
+    db-config:
+      id-type: auto
+      logic-delete-field: deleted
+      logic-delete-value: 1
+      logic-not-delete-value: 0
+
+# ============== 日志配置 ==============
+logging:
+  level:
+    com.ityang.hdcode: debug
+    org.springframework.web: info
+    springfox.documentation: debug  # 添加 Springfox 日志
+  file:
+    name: logs/campus-emotional.log
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level %logger{36} - %msg%n"
+
+# ============== 应用自定义配置 ==============
+app:
+  ai:
+    enabled: true
+    api-key: ${AI_API_KEY:demo_key}
+    endpoint: https://api.example.com/v1/chat
+    max-retries: 3
+    timeout: 10000
+
+  safety:
+    check-enabled: true
+    banned-words: ["自杀", "自残", "暴力"]
+
+  emergency:
+    max-steps: 3
+    timeout-minutes: 10

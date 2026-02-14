@@ -1,0 +1,153 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ityang.hdcode.dao.mapper.SceneRuleMapper">
+
+    <resultMap id="SceneRuleMap" type="com.ityang.hdcode.dao.entity.SceneRule">
+        <id column="rule_id" property="ruleId" />
+        <result column="scene_code" property="sceneCode" />
+        <result column="scene_name" property="sceneName" />
+        <result column="keywords" property="keywords" />
+        <result column="priority" property="priority" />
+        <result column="prompt_template" property="promptTemplate" />
+        <result column="emotion_mapping" property="emotionMapping" />
+        <result column="response_template" property="responseTemplate" />
+        <result column="is_active" property="isActive" />
+        <result column="create_time" property="createTime" />
+        <!--<result column="update_time" property="updateTime" />-->
+    </resultMap>
+
+    <select id="selectRulesWithStatistics" resultType="java.util.Map">
+        SELECT
+            sr.scene_code,
+            sr.scene_name,
+            sr.priority,
+            sr.is_active,
+            COALESCE(dr.dialogue_count, 0) as dialogue_count,
+            COALESCE(dr.avg_emotion_score, 0) as avg_emotion_score,
+            COALESCE(dr.avg_response_time, 0) as avg_response_time
+        FROM scene_rule sr
+                 LEFT JOIN (
+            SELECT
+                scene_type,
+                COUNT(*) as dialogue_count,
+                AVG(emotion_score) as avg_emotion_score,
+                AVG(response_time_ms) as avg_response_time
+            FROM dialogue_record
+            WHERE create_time >= DATE_SUB(NOW(), INTERVAL 7 DAY)
+            GROUP BY scene_type
+        ) dr ON sr.scene_code = dr.scene_type
+        WHERE sr.is_active = 1
+        ORDER BY sr.priority DESC, dialogue_count DESC
+    </select>
+
+    <select id="selectKeywordEffectiveness" resultType="java.util.Map">
+        SELECT
+            keyword,
+            COUNT(DISTINCT dr.record_id) as match_count,
+            AVG(dr.emotion_score) as avg_emotion_score,
+            AVG(dr.response_time_ms) as avg_response_time
+        FROM (
+                 SELECT
+                     record_id,
+                     emotion_score,
+                     response_time_ms,
+                     input_content
+                 FROM dialogue_record
+                 WHERE create_time >= DATE_SUB(NOW(), INTERVAL 30 DAY)
+             ) dr
+                 CROSS JOIN (
+            SELECT DISTINCT
+                TRIM(BOTH '"' FROM JSON_UNQUOTE(keyword_value)) as keyword
+            FROM scene_rule,
+                 JSON_TABLE(keywords, '$[*]' COLUMNS(keyword_value VARCHAR(50) PATH '$')) as keywords
+            WHERE is_active = 1
+        ) keywords
+        WHERE dr.input_content LIKE CONCAT('%', keywords.keyword, '%')
+        GROUP BY keyword
+        HAVING match_count >= 5
+        ORDER BY match_count DESC
+    </select>
+
+    <select id="selectSceneTransition" resultType="java.util.Map">
+        SELECT
+            prev_scene,
+            next_scene,
+            COUNT(*) as transition_count,
+            AVG(time_diff) as avg_time_between
+        FROM (
+                 SELECT
+                     user_id,
+                     scene_type as prev_scene,
+                     LEAD(scene_type) OVER (PARTITION BY user_id ORDER BY create_time) as next_scene,
+                         TIMESTAMPDIFF(MINUTE, create_time,
+                                               LEAD(create_time) OVER (PARTITION BY user_id ORDER BY create_time)) as time_diff
+                 FROM dialogue_record
+                 WHERE create_time >= DATE_SUB(NOW(), INTERVAL 7 DAY)
+             ) transitions
+        WHERE prev_scene IS NOT NULL
+          AND next_scene IS NOT NULL
+          AND time_diff BETWEEN 1 AND 60
+        GROUP BY prev_scene, next_scene
+        HAVING transition_count >= 3
+        ORDER BY transition_count DESC
+    </select>
+
+    <update id="updateRulePriority">
+        UPDATE scene_rule
+        SET priority =
+        CASE
+        WHEN scene_code IN
+        <foreach collection="highPriorityScenes" item="scene" open="(" separator="," close=")">
+            #{scene}
+        </foreach>
+        THEN 10
+        WHEN scene_code IN
+        <foreach collection="mediumPriorityScenes" item="scene" open="(" separator="," close=")">
+            #{scene}
+        </foreach>
+        THEN 5
+        ELSE 1
+        END,
+        update_time = NOW()
+        WHERE is_active = 1
+    </update>
+
+    <select id="selectRuleCoverage" resultType="java.util.Map">
+        SELECT
+            'Covered' as category,
+            COUNT(DISTINCT dr.scene_type) as scene_count
+        FROM dialogue_record dr
+        WHERE dr.create_time >= DATE_SUB(NOW(), INTERVAL 7 DAY)
+          AND EXISTS (
+            SELECT 1 FROM scene_rule sr
+            WHERE sr.scene_code = dr.scene_type AND sr.is_active = 1
+        )
+
+        UNION ALL
+
+        SELECT
+            'Uncovered' as category,
+            COUNT(DISTINCT dr.scene_type) as scene_count
+        FROM dialogue_record dr
+        WHERE dr.create_time >= DATE_SUB(NOW(), INTERVAL 7 DAY)
+          AND NOT EXISTS (
+            SELECT 1 FROM scene_rule sr
+            WHERE sr.scene_code = dr.scene_type AND sr.is_active = 1
+        )
+    </select>
+
+    <select id="selectTimeBasedScenes" resultType="java.util.Map">
+        SELECT
+            HOUR(create_time) as hour_of_day,
+            scene_type,
+            COUNT(*) as dialogue_count,
+            AVG(emotion_score) as avg_emotion
+        FROM dialogue_record
+        WHERE create_time >= DATE_SUB(NOW(), INTERVAL 30 DAY)
+        GROUP BY HOUR(create_time), scene_type
+        HAVING dialogue_count >= 5
+        ORDER BY hour_of_day, dialogue_count DESC
+    </select>
+
+</mapper>

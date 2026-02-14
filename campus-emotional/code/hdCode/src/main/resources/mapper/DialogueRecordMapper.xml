@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ityang.hdcode.dao.mapper.DialogueRecordMapper">
+
+    <resultMap id="DialogueRecordMap" type="com.ityang.hdcode.dao.entity.DialogueRecord">
+        <id column="record_id" property="recordId" />
+        <result column="session_id" property="sessionId" />
+        <result column="user_id" property="userId" />
+        <result column="dialogue_type" property="dialogueType" />
+        <result column="input_content" property="inputContent" />
+        <result column="ai_response" property="aiResponse" />
+        <result column="scene_type" property="sceneType" />
+        <result column="emotion_score" property="emotionScore" />
+        <result column="response_time_ms" property="responseTimeMs" />
+        <result column="is_safety_passed" property="isSafetyPassed" />
+        <result column="create_time" property="createTime" />
+      <!--  <result column="update_time" property="updateTime" />-->
+    </resultMap>
+
+    <select id="selectQualityMetrics" resultType="java.util.Map">
+        SELECT
+            DATE(create_time) as date,
+            COUNT(*) as total_dialogues,
+            AVG(response_time_ms) as avg_response_time,
+            AVG(emotion_score) as avg_emotion_score,
+            SUM(CASE WHEN is_safety_passed = 0 THEN 1 ELSE 0 END) as safety_violations,
+            COUNT(DISTINCT user_id) as unique_users
+        FROM dialogue_record
+        WHERE create_time >= #{startDate}
+        GROUP BY DATE(create_time)
+        ORDER BY date DESC
+    </select>
+
+    <select id="selectUserDialogues" resultMap="DialogueRecordMap">
+        SELECT * FROM dialogue_record
+        WHERE user_id = #{userId}
+          AND create_time >= #{startDate}
+        ORDER BY create_time DESC
+            LIMIT #{limit}
+    </select>
+
+    <select id="selectSceneEffectiveness" resultType="java.util.Map">
+        SELECT
+            scene_type,
+            COUNT(*) as usage_count,
+            AVG(emotion_score) as avg_emotion_after,
+            AVG(response_time_ms) as avg_response_time,
+            COUNT(DISTINCT user_id) as unique_users
+        FROM dialogue_record
+        WHERE create_time >= #{startDate}
+        GROUP BY scene_type
+        HAVING usage_count >= 10
+        ORDER BY avg_emotion_after DESC
+    </select>
+
+    <select id="selectWordFrequency" resultType="java.util.Map">
+        SELECT
+            LOWER(SUBSTRING_INDEX(SUBSTRING_INDEX(input_content, ' ', n.n), ' ', -1)) as word,
+            COUNT(*) as frequency
+        FROM dialogue_record
+                 CROSS JOIN (
+            SELECT 1 n UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5
+            UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9 UNION SELECT 10
+        ) n
+        WHERE create_time >= #{startDate}
+          AND LENGTH(input_content) - LENGTH(REPLACE(input_content, ' ', '')) >= n.n - 1
+          AND LOWER(SUBSTRING_INDEX(SUBSTRING_INDEX(input_content, ' ', n.n), ' ', -1)) NOT IN
+              ('的', '了', '在', '是', '我', '有', '和', '就', '不', '人', '都', '一', '一个', '上', '也', '很', '到', '说', '要', '去', '你', '会', '着', '没有', '看', '好', '自己', '这')
+        GROUP BY LOWER(SUBSTRING_INDEX(SUBSTRING_INDEX(input_content, ' ', n.n), ' ', -1))
+        HAVING frequency >= 5
+        ORDER BY frequency DESC
+            LIMIT 50
+    </select>
+
+    <select id="selectResponseTimeDistribution" resultType="java.util.Map">
+        SELECT
+            CASE
+                WHEN response_time_ms &lt; 1000 THEN '&lt;1s'
+                WHEN response_time_ms &lt; 2000 THEN '1-2s'
+                WHEN response_time_ms &lt; 3000 THEN '2-3s'
+                WHEN response_time_ms &lt; 5000 THEN '3-5s'
+                ELSE '&gt;5s'
+                END as response_time_range,
+            COUNT(*) as count,
+            ROUND(COUNT(*) * 100.0 / SUM(COUNT(*)) OVER(), 2) as percentage
+        FROM dialogue_record
+        WHERE create_time >= #{startDate}
+          AND response_time_ms IS NOT NULL
+        GROUP BY
+            CASE
+            WHEN response_time_ms &lt; 1000 THEN '&lt;1s'
+            WHEN response_time_ms &lt; 2000 THEN '1-2s'
+            WHEN response_time_ms &lt; 3000 THEN '2-3s'
+            WHEN response_time_ms &lt; 5000 THEN '3-5s'
+            ELSE '&gt;5s'
+        END
+        ORDER BY response_time_range
+    </select>
+
+    <update id="archiveOldRecords">
+        INSERT INTO dialogue_record_archive
+        SELECT * FROM dialogue_record
+        WHERE create_time &lt; #{cutoffDate}
+
+        DELETE FROM dialogue_record
+        WHERE create_time &lt; #{cutoffDate}
+    </update>
+
+</mapper>

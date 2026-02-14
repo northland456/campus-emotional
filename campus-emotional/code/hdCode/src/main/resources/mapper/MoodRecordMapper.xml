@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ityang.hdcode.dao.mapper.MoodRecordMapper">
+
+    <resultMap id="MoodRecordMap" type="com.ityang.hdcode.dao.entity.MoodRecord">
+        <id column="record_id" property="recordId" />
+        <result column="user_id" property="userId" />
+        <result column="record_date" property="recordDate" />
+        <result column="record_time" property="recordTime" />
+        <result column="mood_score" property="moodScore" />
+        <result column="mood_label" property="moodLabel" />
+        <result column="mood_note" property="moodNote" />
+        <result column="trigger_event" property="triggerEvent" />
+        <result column="location" property="location" />
+        <result column="is_offline" property="isOffline" />
+        <result column="is_synced" property="isSynced" />
+        <result column="create_time" property="createTime" />
+  <!--      <result column="update_time" property="updateTime" />-->
+    </resultMap>
+
+    <select id="selectWeeklyTrend" resultType="java.util.Map">
+        SELECT YEARWEEK(record_date, 1) as week_number,
+               AVG(mood_score) as avg_score,
+               MIN(mood_score) as min_score,
+               MAX(mood_score) as max_score,
+               COUNT(*) as record_count
+        FROM mood_record
+        WHERE user_id = #{userId}
+          AND record_date >= DATE_SUB(CURDATE(), INTERVAL 12 WEEK)
+        GROUP BY YEARWEEK(record_date, 1)
+        ORDER BY week_number ASC
+    </select>
+
+    <select id="selectTimeOfDayStats" resultType="java.util.Map">
+        SELECT HOUR(record_time) as hour_of_day,
+            AVG(mood_score) as avg_score,
+            COUNT(*) as record_count
+        FROM mood_record
+        WHERE user_id = #{userId}
+          AND record_time IS NOT NULL
+        GROUP BY HOUR(record_time)
+        ORDER BY hour_of_day ASC
+    </select>
+
+    <select id="selectLocationStats" resultType="java.util.Map">
+        SELECT location,
+               AVG(mood_score) as avg_score,
+               COUNT(*) as record_count
+        FROM mood_record
+        WHERE user_id = #{userId}
+          AND location IS NOT NULL
+          AND location != ''
+        GROUP BY location
+        ORDER BY record_count DESC
+            LIMIT 10
+    </select>
+
+    <select id="selectWordCloudData" resultType="java.util.Map">
+        SELECT mood_note
+        FROM mood_record
+        WHERE user_id = #{userId}
+          AND mood_note IS NOT NULL
+          AND mood_note != ''
+        AND record_date >= DATE_SUB(CURDATE(), INTERVAL 30 DAY)
+    </select>
+
+    <update id="batchUpdateSyncStatus">
+        UPDATE mood_record
+        SET is_synced = 1,
+        update_time = NOW()
+        WHERE record_id IN
+        <foreach collection="recordIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </update>
+
+    <select id="selectMonthlySummary" resultType="java.util.Map">
+        SELECT DATE_FORMAT(record_date, '%Y-%m') as month,
+               AVG(mood_score) as avg_score,
+               COUNT(*) as record_count,
+               GROUP_CONCAT(DISTINCT mood_label ORDER BY mood_label) as mood_labels
+        FROM mood_record
+        WHERE user_id = #{userId}
+          AND record_date >= DATE_SUB(CURDATE(), INTERVAL 6 MONTH)
+        GROUP BY DATE_FORMAT(record_date, '%Y-%m')
+        ORDER BY month ASC
+    </select>
+
+</mapper>

@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ityang.hdcode.dao.mapper.UserInfoMapper">
+
+    <resultMap id="UserInfoMap" type="com.ityang.hdcode.dao.entity.UserInfo">
+        <id column="user_id" property="userId" />
+        <result column="device_id" property="deviceId" />
+        <result column="nickname" property="nickname" />
+        <result column="avatar_url" property="avatarUrl" />
+        <result column="register_time" property="registerTime" />
+        <result column="last_login" property="lastLogin" />
+        <result column="last_emergency_time" property="lastEmergencyTime" />
+        <result column="emotion_score_avg" property="emotionScoreAvg" />
+        <result column="current_mood" property="currentMood" />
+        <result column="stress_level" property="stressLevel" />
+        <result column="status" property="status" />
+        <result column="create_time" property="createTime" />
+        <result column="update_time" property="updateTime" />
+    </resultMap>
+
+    <select id="selectUserGrowth" resultType="java.util.Map">
+        SELECT
+            DATE(register_time) as date,
+            COUNT(*) as new_users,
+            SUM(CASE WHEN last_login >= DATE_SUB(NOW(), INTERVAL 7 DAY) THEN 1 ELSE 0 END) as active_users
+        FROM user_info
+        WHERE register_time >= #{startDate}
+        GROUP BY DATE(register_time)
+        ORDER BY date ASC
+    </select>
+
+    <select id="selectUserEngagement" resultType="java.util.Map">
+        SELECT
+            user_id,
+            nickname,
+            emotion_score_avg,
+            TIMESTAMPDIFF(DAY, last_login, NOW()) as days_since_login,
+            (SELECT COUNT(*) FROM mood_record mr WHERE mr.user_id = ui.user_id) as mood_record_count,
+            (SELECT COUNT(*) FROM emergency_flow ef WHERE ef.user_id = ui.user_id AND ef.is_completed = 1) as emergency_count
+        FROM user_info ui
+        WHERE ui.status = 1
+        ORDER BY mood_record_count DESC, emergency_count DESC
+            LIMIT #{limit}
+    </select>
+
+    <select id="selectEmotionCorrelation" resultType="java.util.Map">
+        SELECT
+            ui.emotion_score_avg,
+            AVG(mr.mood_score) as actual_avg_score,
+            COUNT(mr.record_id) as record_count,
+            ui.current_mood
+        FROM user_info ui
+                 LEFT JOIN mood_record mr ON ui.user_id = mr.user_id
+        WHERE ui.status = 1
+          AND mr.record_date >= DATE_SUB(CURDATE(), INTERVAL 30 DAY)
+        GROUP BY ui.user_id, ui.emotion_score_avg, ui.current_mood
+        HAVING record_count >= 5
+        ORDER BY ui.emotion_score_avg DESC
+    </select>
+
+    <update id="batchUpdateUserStatus">
+        UPDATE user_info
+        SET status = #{status},
+        update_time = NOW()
+        WHERE user_id IN
+        <foreach collection="userIds" item="userId" open="(" separator="," close=")">
+            #{userId}
+        </foreach>
+    </update>
+
+    <select id="selectUserRetention" resultType="java.util.Map">
+        SELECT
+            DATE(register_time) as cohort_date,
+            COUNT(*) as cohort_size,
+            AVG(CASE WHEN last_login >= DATE_ADD(register_time, INTERVAL 7 DAY) THEN 1 ELSE 0 END) * 100 as retention_7d,
+            AVG(CASE WHEN last_login >= DATE_ADD(register_time, INTERVAL 30 DAY) THEN 1 ELSE 0 END) * 100 as retention_30d
+        FROM user_info
+        WHERE register_time >= DATE_SUB(NOW(), INTERVAL 90 DAY)
+        GROUP BY DATE(register_time)
+        ORDER BY cohort_date DESC
+    </select>
+
+    <update id="updateUserStreak">
+        UPDATE user_info ui
+        SET update_time = NOW()
+        WHERE ui.user_id = #{userId}
+          AND EXISTS (
+            SELECT 1 FROM mood_record mr
+            WHERE mr.user_id = ui.user_id
+              AND mr.record_date = CURDATE()
+        )
+    </update>
+
+</mapper>

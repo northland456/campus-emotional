@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ityang.hdcode.dao.mapper.EmergencyFlowMapper">
+    <resultMap id="EmergencyFlowMap" type="com.ityang.hdcode.dao.entity.EmergencyFlow">
+        <id column="flow_id" property="flowId" />
+        <result column="session_id" property="sessionId" />
+        <result column="user_id" property="userId" />
+        <result column="current_step" property="currentStep" />
+        <result column="selected_emotion" property="selectedEmotion" />
+        <result column="emotion_details" property="emotionDetails" />
+        <result column="user_responses" property="userResponses" />
+        <result column="is_completed" property="isCompleted" />
+        <result column="start_time" property="startTime" />
+        <result column="end_time" property="endTime" />
+        <result column="total_duration" property="totalDuration" />
+        <!--<result column="create_time" property="createTime" />-->
+        <!--<result column="update_time" property="updateTime" />-->
+    </resultMap>
+
+    <select id="selectByDateRange" resultMap="EmergencyFlowMap">
+        SELECT * FROM emergency_flow
+        WHERE user_id = #{userId}
+          AND start_time BETWEEN #{startDate} AND #{endDate}
+        ORDER BY start_time DESC
+    </select>
+
+    <select id="selectAvgCompletionTime" resultType="java.lang.Integer">
+        SELECT AVG(total_duration) FROM emergency_flow
+        WHERE user_id = #{userId}
+          AND is_completed = 1
+          AND total_duration IS NOT NULL
+    </select>
+
+    <select id="selectEmotionDistribution" resultType="java.util.Map">
+        SELECT selected_emotion, COUNT(*) as count
+        FROM emergency_flow
+        WHERE user_id = #{userId}
+          AND is_completed = 1
+          AND selected_emotion IS NOT NULL
+        GROUP BY selected_emotion
+        ORDER BY count DESC
+    </select>
+
+    <update id="updateCompletionTime">
+        UPDATE emergency_flow
+        SET end_time = #{endTime},
+            total_duration = TIMESTAMPDIFF(SECOND, start_time, #{endTime}),
+            update_time = NOW()
+        WHERE flow_id = #{flowId}
+    </update>
+
+    <select id="selectTrendData" resultType="java.util.Map">
+        SELECT DATE(start_time) as date,
+            COUNT(*) as emergency_count,
+            AVG(total_duration) as avg_duration
+        FROM emergency_flow
+        WHERE start_time >= #{startDate}
+          AND is_completed = 1
+        GROUP BY DATE(start_time)
+        ORDER BY date ASC
+    </select>
+
+</mapper>
